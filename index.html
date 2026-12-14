@@ -57,6 +57,7 @@
   table td input[type=number]{width:85px;}
   .idx-col{color:var(--sub); font-size:12px; width:28px;}
   .del-col{width:34px; text-align:center;}
+  table td select{font-size:13px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; font-family:inherit; background:#fff;}
 
   .stat-bar{display:flex; gap:18px; font-size:13px; color:var(--sub); margin-top:10px; flex-wrap:wrap;}
   .stat-bar b{color:var(--ink);}
@@ -119,7 +120,7 @@
 <div class="wrap">
   <header>
     <h1>반편성 도우미</h1>
-    <p>학생 명단과 총점을 입력하면 반별로 점수를 고르게 배분하고, 지정한 학생들은 서로 다른 반으로 나눠줍니다.</p>
+    <p>학생 명단과 총점을 입력하면 반별 평균과 성별 비율을 고르게 배분하고, 지정한 학생들은 서로 다른 반으로 나눠줍니다.</p>
   </header>
 
   <div class="card">
@@ -133,9 +134,9 @@
 
   <div class="card">
     <h2><span class="num">2</span> 학생 명단</h2>
-    <p class="desc">이름과 총괄평가 총점을 입력하세요.</p>
+    <p class="desc">이름, 성별(선택), 총괄평가 총점을 입력하세요.</p>
     <table id="studentTable">
-      <thead><tr><th class="idx-col">#</th><th>이름</th><th>총점</th><th class="del-col"></th></tr></thead>
+      <thead><tr><th class="idx-col">#</th><th>이름</th><th>성별</th><th>총점</th><th class="del-col"></th></tr></thead>
       <tbody id="studentBody"></tbody>
     </table>
     <div class="row" style="margin-top:10px;">
@@ -146,11 +147,12 @@
       <span>인원 <b id="studentCount">0</b>명</span>
       <span>총점 합계 <b id="scoreSum">0</b></span>
       <span>평균 <b id="scoreAvg">0</b></span>
+      <span>남 <b id="maleCount">0</b> · 여 <b id="femaleCount">0</b></span>
     </div>
     <details class="bulk">
       <summary>여러 명 한 번에 입력하기</summary>
-      <p class="hint">한 줄에 한 명씩, "이름,점수" 형식으로 붙여넣으세요. (쉼표/탭/공백 모두 가능)</p>
-      <textarea id="bulkInput" placeholder="김민준,85&#10;이서연,92&#10;박도윤,78"></textarea>
+      <p class="hint">한 줄에 한 명씩, "이름,점수" 또는 "이름,성별,점수" 형식으로 붙여넣으세요. 성별은 남/여로 적으면 됩니다. (쉼표/탭/공백 모두 가능)</p>
+      <textarea id="bulkInput" placeholder="김민준,남,85&#10;이서연,여,92&#10;박도윤,78"></textarea>
       <div class="row" style="margin-top:8px;">
         <button class="btn primary sm" id="bulkApplyBtn">추가하기</button>
         <span class="hint">기존 명단 뒤에 추가됩니다.</span>
@@ -158,7 +160,7 @@
     </details>
     <details class="bulk">
       <summary>엑셀 파일로 가져오기</summary>
-      <p class="hint">총괄평가 통지 엑셀 양식(.xlsx/.xlsm)을 선택하면 'T_data' 시트 등에서 '이름'과 '총점' 열을 자동으로 찾아 추가합니다. 기존 명단 뒤에 추가되니, 여러 반 파일을 차례로 불러와 합칠 수 있습니다.</p>
+      <p class="hint">총괄평가 통지 엑셀 양식(.xlsx/.xlsm)을 선택하면 'T_data' 시트 등에서 '이름'과 '총점' 열(있으면 '성별' 열도)을 자동으로 찾아 추가합니다. 기존 명단 뒤에 추가되니, 여러 반 파일을 차례로 불러와 합칠 수 있습니다.</p>
       <input type="file" id="excelInput" accept=".xlsx,.xls,.xlsm,.xlsb">
       <div class="hint" id="excelStatus" style="margin-top:8px;"></div>
     </details>
@@ -192,7 +194,7 @@
 
   var state = {
     numClasses: 4,
-    students: [],   // {id, name, score}
+    students: [],   // {id, name, score, gender}
     groups: [],     // {id, name, memberIds:[]}
     result: null    // {classMembers: [[id,...]], classTotal:[...]}
   };
@@ -262,6 +264,23 @@
       tdName.appendChild(nameInput);
       tr.appendChild(tdName);
 
+      var tdGender = document.createElement("td");
+      var genderSel = document.createElement("select");
+      ["", "남", "여"].forEach(function(gv){
+        var opt = document.createElement("option");
+        opt.value = gv;
+        opt.textContent = gv === "" ? "-" : gv;
+        if((s.gender || "") === gv) opt.selected = true;
+        genderSel.appendChild(opt);
+      });
+      genderSel.addEventListener("change", function(){
+        s.gender = genderSel.value;
+        save();
+        renderStats();
+      });
+      tdGender.appendChild(genderSel);
+      tr.appendChild(tdGender);
+
       var tdScore = document.createElement("td");
       var scoreInput = document.createElement("input");
       scoreInput.type = "number";
@@ -293,15 +312,19 @@
   function renderStats(){
     var n = state.students.length;
     var sum = state.students.reduce(function(a,s){ return a + (s.score||0); }, 0);
+    var male = state.students.filter(function(s){ return s.gender === "남"; }).length;
+    var female = state.students.filter(function(s){ return s.gender === "여"; }).length;
     document.getElementById("studentCount").textContent = n;
     document.getElementById("scoreSum").textContent = round1(sum);
     document.getElementById("scoreAvg").textContent = n ? round1(sum/n) : 0;
+    document.getElementById("maleCount").textContent = male;
+    document.getElementById("femaleCount").textContent = female;
   }
 
   function round1(v){ return Math.round(v*10)/10; }
 
-  function addStudent(name, score){
-    var s = { id: uid(), name: name || "", score: (score===undefined?0:score) };
+  function addStudent(name, score, gender){
+    var s = { id: uid(), name: name || "", score: (score===undefined?0:score), gender: gender || "" };
     state.students.push(s);
     save();
     renderStudents();
@@ -497,7 +520,25 @@
     return avgs.reduce(function(a,b){ return a + (b-mean)*(b-mean); }, 0);
   }
 
-  function runOnce(students, k, groupOf, randomized){
+  function buildGenderOf(students){
+    var genderOf = {};
+    students.forEach(function(s){ genderOf[s.id] = s.gender === "남" ? "남" : (s.gender === "여" ? "여" : ""); });
+    return genderOf;
+  }
+
+  function computeGenderImbalance(classMembers, genderOf, maleRatio){
+    var total = 0;
+    for(var c=0;c<classMembers.length;c++){
+      var members = classMembers[c];
+      var male = 0;
+      for(var i=0;i<members.length;i++){ if(genderOf[members[i]] === "남") male++; }
+      var ideal = maleRatio * members.length;
+      total += (male-ideal)*(male-ideal);
+    }
+    return total;
+  }
+
+  function runOnce(students, k, groupOf, randomized, genderOf, maleRatio){
     var n = students.length;
     var base = Math.floor(n/k), rem = n % k;
     var capacities = new Array(k).fill(base);
@@ -537,8 +578,20 @@
         });
         var cnt = classMembers[c].length;
         var avgC = cnt > 0 ? classTotal[c]/cnt : -Infinity;
-        if(best === null || conf < best.conf || (conf === best.conf && avgC < best.avg)){
-          best = { c: c, conf: conf, avg: avgC };
+        var genderDelta = 0;
+        var sg = genderOf[s.id];
+        if(sg === "남" || sg === "여"){
+          var maleC = 0;
+          for(var mi=0; mi<classMembers[c].length; mi++){ if(genderOf[classMembers[c][mi]] === "남") maleC++; }
+          var idealBefore = maleRatio * cnt;
+          var idealAfter = maleRatio * (cnt+1);
+          var maleAfter = maleC + (sg === "남" ? 1 : 0);
+          genderDelta = Math.abs(maleAfter - idealAfter) - Math.abs(maleC - idealBefore);
+        }
+        if(best === null || conf < best.conf ||
+           (conf === best.conf && genderDelta < best.genderDelta) ||
+           (conf === best.conf && genderDelta === best.genderDelta && avgC < best.avg)){
+          best = { c: c, conf: conf, genderDelta: genderDelta, avg: avgC };
         }
       });
       classMembers[best.c].push(s.id);
@@ -557,6 +610,7 @@
       var m2 = classMembers[c2][i2];
 
       var vBefore = memberViolations(classMembers, c1, m1, groupOf) + memberViolations(classMembers, c2, m2, groupOf);
+      var genderBefore = computeGenderImbalance(classMembers, genderOf, maleRatio);
       var varBefore = computeVariance(classTotal, classMembers);
 
       // tentative swap
@@ -569,9 +623,12 @@
       classTotal[c2] = newTotal2;
 
       var vAfter = memberViolations(classMembers, c1, m2, groupOf) + memberViolations(classMembers, c2, m1, groupOf);
+      var genderAfter = computeGenderImbalance(classMembers, genderOf, maleRatio);
       var varAfter = computeVariance(classTotal, classMembers);
 
-      var improve = (vAfter < vBefore) || (vAfter === vBefore && varAfter < varBefore);
+      var improve = (vAfter < vBefore) ||
+        (vAfter === vBefore && genderAfter < genderBefore) ||
+        (vAfter === vBefore && genderAfter === genderBefore && varAfter < varBefore);
       if(!improve){
         // revert
         classMembers[c1][i1] = m1;
@@ -600,15 +657,19 @@
       return;
     }
     var groupOf = buildGroupOf(state.groups);
+    var genderOf = buildGenderOf(students);
+    var maleCount = students.filter(function(s){ return s.gender === "남"; }).length;
+    var maleRatio = students.length ? maleCount/students.length : 0;
 
-    var bestResult = null, bestV = Infinity, bestVar = Infinity;
+    var bestResult = null, bestV = Infinity, bestGenderImb = Infinity, bestVar = Infinity;
     var attempts = randomized ? 25 : 40;
     for(var a=0; a<attempts; a++){
-      var res = runOnce(students, k, groupOf, a > 0 || randomized);
+      var res = runOnce(students, k, groupOf, a > 0 || randomized, genderOf, maleRatio);
       var v = totalViolations(res.classMembers, groupOf);
+      var genderImb = computeGenderImbalance(res.classMembers, genderOf, maleRatio);
       var variance = computeVariance(res.classTotal, res.classMembers);
-      if(v < bestV || (v === bestV && variance < bestVar)){
-        bestV = v; bestVar = variance; bestResult = res;
+      if(v < bestV || (v === bestV && genderImb < bestGenderImb) || (v === bestV && genderImb === bestGenderImb && variance < bestVar)){
+        bestV = v; bestGenderImb = genderImb; bestVar = variance; bestResult = res;
       }
     }
 
@@ -683,9 +744,16 @@
 
       var total = r.classTotal[c];
       var avg = members.length ? round1(total/members.length) : 0;
+      var maleN = 0, femaleN = 0;
+      members.forEach(function(mid2){
+        var s2 = studentById(mid2);
+        if(s2 && s2.gender === "남") maleN++;
+        else if(s2 && s2.gender === "여") femaleN++;
+      });
       var meta = document.createElement("div");
       meta.className = "meta";
-      meta.innerHTML = "인원 <b>" + members.length + "</b>명 · 총점 <b>" + round1(total) + "</b> · 평균 <b>" + avg + "</b>";
+      meta.innerHTML = "인원 <b>" + members.length + "</b>명 · 총점 <b>" + round1(total) + "</b> · 평균 <b>" + avg + "</b>" +
+        ((maleN||femaleN) ? " · 남 <b>" + maleN + "</b> · 여 <b>" + femaleN + "</b>" : "");
       card.appendChild(meta);
 
       members.slice().sort(function(a,b){
@@ -729,7 +797,7 @@
 
         var sc = document.createElement("span");
         sc.className = "stu-score";
-        sc.textContent = s.score;
+        sc.textContent = s.score + (s.gender ? " · " + s.gender : "");
         right.appendChild(sc);
 
         var sel = document.createElement("select");
@@ -781,7 +849,7 @@
         return (sb?sb.score:0) - (sa?sa.score:0);
       }).forEach(function(mid){
         var s = studentById(mid);
-        if(s) lines.push("  - " + s.name + " (" + s.score + ")");
+        if(s) lines.push("  - " + s.name + (s.gender ? "(" + s.gender + ")" : "") + " (" + s.score + ")");
       });
       lines.push("");
     });
@@ -809,6 +877,13 @@
   }
 
   // ---------- bulk input ----------
+  function normalizeGenderToken(tok){
+    var t = (tok || "").trim();
+    if(/^(남|남자|남학생|m|male)$/i.test(t)) return "남";
+    if(/^(여|여자|여학생|f|female)$/i.test(t)) return "여";
+    return null;
+  }
+
   function applyBulk(){
     var raw = document.getElementById("bulkInput").value;
     var lines = raw.split(/\n/).map(function(l){ return l.trim(); }).filter(function(l){ return l; });
@@ -816,10 +891,22 @@
     lines.forEach(function(line){
       var parts = line.split(/[\t,]+|\s+/).filter(function(p){ return p !== ""; });
       if(parts.length < 2) return;
-      var score = parseFloat(parts[parts.length-1]);
-      if(isNaN(score)) return;
-      var name = parts.slice(0, parts.length-1).join(" ");
-      addStudent(name, score);
+      var scoreIdx = -1, genderIdx = -1, score = null, gender = null;
+      for(var i=parts.length-1; i>=0; i--){
+        if(score === null){
+          var num = parseFloat(parts[i]);
+          if(!isNaN(num) && /^-?\d+(\.\d+)?$/.test(parts[i])){ score = num; scoreIdx = i; continue; }
+        }
+        if(gender === null){
+          var g = normalizeGenderToken(parts[i]);
+          if(g){ gender = g; genderIdx = i; continue; }
+        }
+      }
+      if(score === null) return;
+      var nameParts = parts.filter(function(p, i2){ return i2 !== scoreIdx && i2 !== genderIdx; });
+      var name = nameParts.join(" ");
+      if(!name) return;
+      addStudent(name, score, gender || "");
       added++;
     });
     document.getElementById("bulkInput").value = "";
@@ -892,7 +979,7 @@
             statusEl.style.color = "var(--danger)";
             statusEl.textContent = "학생 명단을 찾지 못했습니다. '이름'과 '총점' 열이 있는 시트가 필요합니다.";
           } else {
-            found.students.forEach(function(s){ addStudent(s.name, s.score); });
+            found.students.forEach(function(s){ addStudent(s.name, s.score, s.gender || ""); });
             statusEl.style.color = "var(--ok)";
             statusEl.textContent = "'" + found.sheetName + "' 시트에서 " + found.students.length + "명을 불러와 추가했습니다.";
             toast(found.students.length + "명 추가했습니다.");
@@ -933,21 +1020,22 @@
   }
 
   function extractFromGrid(grid){
-    var headerRowIdx = -1, nameCol = -1, totalCol = -1;
+    var headerRowIdx = -1, nameCol = -1, totalCol = -1, genderCol = -1;
     var maxScan = Math.min(grid.length, 300);
     for(var r=0; r<maxScan; r++){
       var row = grid[r];
       if(!row) continue;
-      var nc = -1, tc = -1;
+      var nc = -1, tc = -1, gc = -1;
       for(var c=0; c<row.length; c++){
         var v = row[c];
         if(typeof v !== "string") continue;
         var vt = v.trim();
         if(nc === -1 && (vt === "이름" || vt === "성명")) nc = c;
         if(tc === -1 && (vt === "총점" || vt === "합계" || vt === "총괄점수" || vt === "총괄평가")) tc = c;
+        if(gc === -1 && (vt === "성별")) gc = c;
       }
       if(nc !== -1 && tc !== -1){
-        headerRowIdx = r; nameCol = nc; totalCol = tc;
+        headerRowIdx = r; nameCol = nc; totalCol = tc; genderCol = gc;
         break;
       }
     }
@@ -966,7 +1054,15 @@
       if(rawScore === null || rawScore === undefined || rawScore === "") continue;
       var score2 = typeof rawScore === "number" ? rawScore : parseFloat(rawScore);
       if(isNaN(score2)) continue;
-      students.push({ name: name2, score: score2 });
+      var gender2 = "";
+      if(genderCol !== -1){
+        var rawGender = row2[genderCol];
+        if(rawGender !== null && rawGender !== undefined){
+          var normalized = normalizeGenderToken(String(rawGender));
+          if(normalized) gender2 = normalized;
+        }
+      }
+      students.push({ name: name2, score: score2, gender: gender2 });
     }
     return students;
   }
