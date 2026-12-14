@@ -487,10 +487,14 @@
     return v;
   }
 
-  function computeVariance(classTotal){
+  function computeVariance(classTotal, classMembers){
     var k = classTotal.length;
-    var mean = classTotal.reduce(function(a,b){return a+b;},0) / k;
-    return classTotal.reduce(function(a,b){ return a + (b-mean)*(b-mean); }, 0);
+    var avgs = classTotal.map(function(t, i){
+      var cnt = classMembers[i].length;
+      return cnt > 0 ? t/cnt : 0;
+    });
+    var mean = avgs.reduce(function(a,b){return a+b;},0) / k;
+    return avgs.reduce(function(a,b){ return a + (b-mean)*(b-mean); }, 0);
   }
 
   function runOnce(students, k, groupOf, randomized){
@@ -531,9 +535,10 @@
           if(m === s.id) return;
           if(shareGroup(groupOf, s.id, m)) conf++;
         });
-        var tot = classTotal[c];
-        if(best === null || conf < best.conf || (conf === best.conf && tot < best.tot)){
-          best = { c: c, conf: conf, tot: tot };
+        var cnt = classMembers[c].length;
+        var avgC = cnt > 0 ? classTotal[c]/cnt : -Infinity;
+        if(best === null || conf < best.conf || (conf === best.conf && avgC < best.avg)){
+          best = { c: c, conf: conf, avg: avgC };
         }
       });
       classMembers[best.c].push(s.id);
@@ -552,7 +557,7 @@
       var m2 = classMembers[c2][i2];
 
       var vBefore = memberViolations(classMembers, c1, m1, groupOf) + memberViolations(classMembers, c2, m2, groupOf);
-      var varBefore = computeVariance(classTotal);
+      var varBefore = computeVariance(classTotal, classMembers);
 
       // tentative swap
       classMembers[c1][i1] = m2;
@@ -564,7 +569,7 @@
       classTotal[c2] = newTotal2;
 
       var vAfter = memberViolations(classMembers, c1, m2, groupOf) + memberViolations(classMembers, c2, m1, groupOf);
-      var varAfter = computeVariance(classTotal);
+      var varAfter = computeVariance(classTotal, classMembers);
 
       var improve = (vAfter < vBefore) || (vAfter === vBefore && varAfter < varBefore);
       if(!improve){
@@ -601,7 +606,7 @@
     for(var a=0; a<attempts; a++){
       var res = runOnce(students, k, groupOf, a > 0 || randomized);
       var v = totalViolations(res.classMembers, groupOf);
-      var variance = computeVariance(res.classTotal);
+      var variance = computeVariance(res.classTotal, res.classMembers);
       if(v < bestV || (v === bestV && variance < bestVar)){
         bestV = v; bestVar = variance; bestResult = res;
       }
