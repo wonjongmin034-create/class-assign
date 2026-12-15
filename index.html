@@ -120,7 +120,7 @@
 <div class="wrap">
   <header>
     <h1>반편성 도우미</h1>
-    <p>학생 명단과 총점을 입력하면 반별 평균과 성별 비율을 고르게 배분하고, 지정한 학생들은 서로 다른 반으로 나눠줍니다.</p>
+    <p>학생 명단과 총점을 입력하면 반별 평균, 성별 비율, 기존 반 분포를 고르게 배분하고, 지정한 학생들은 서로 다른 반으로 나눠줍니다.</p>
   </header>
 
   <div class="card">
@@ -134,9 +134,9 @@
 
   <div class="card">
     <h2><span class="num">2</span> 학생 명단</h2>
-    <p class="desc">이름, 성별(선택), 총괄평가 총점을 입력하세요.</p>
+    <p class="desc">이름, 성별(선택), 기존 반(선택), 총괄평가 총점을 입력하세요.</p>
     <table id="studentTable">
-      <thead><tr><th class="idx-col">#</th><th>이름</th><th>성별</th><th>총점</th><th class="del-col"></th></tr></thead>
+      <thead><tr><th class="idx-col">#</th><th>이름</th><th>성별</th><th>기존 반</th><th>총점</th><th class="del-col"></th></tr></thead>
       <tbody id="studentBody"></tbody>
     </table>
     <div class="row" style="margin-top:10px;">
@@ -151,8 +151,8 @@
     </div>
     <details class="bulk">
       <summary>여러 명 한 번에 입력하기</summary>
-      <p class="hint">한 줄에 한 명씩, "이름,점수" 또는 "이름,성별,점수" 형식으로 붙여넣으세요. 성별은 남/여로 적으면 됩니다. (쉼표/탭/공백 모두 가능)</p>
-      <textarea id="bulkInput" placeholder="김민준,남,85&#10;이서연,여,92&#10;박도윤,78"></textarea>
+      <p class="hint">한 줄에 한 명씩, "이름,점수" 형식으로 붙여넣으세요. 성별(남/여)과 기존 반(예: 3반)은 순서 상관없이 추가하면 됩니다. (쉼표/탭/공백 모두 가능)</p>
+      <textarea id="bulkInput" placeholder="김민준,남,3반,85&#10;이서연,여,2반,92&#10;박도윤,78"></textarea>
       <div class="row" style="margin-top:8px;">
         <button class="btn primary sm" id="bulkApplyBtn">추가하기</button>
         <span class="hint">기존 명단 뒤에 추가됩니다.</span>
@@ -160,7 +160,7 @@
     </details>
     <details class="bulk">
       <summary>엑셀 파일로 가져오기</summary>
-      <p class="hint">총괄평가 통지 엑셀 양식(.xlsx/.xlsm)을 선택하면 'T_data' 시트 등에서 '이름'과 '총점' 열(있으면 '성별' 열도)을 자동으로 찾아 추가합니다. 기존 명단 뒤에 추가되니, 여러 반 파일을 차례로 불러와 합칠 수 있습니다.</p>
+      <p class="hint">총괄평가 통지 엑셀 양식(.xlsx/.xlsm)을 선택하면 'T_data' 시트 등에서 '이름'과 '총점' 열(있으면 '성별', '기존 반' 열도)을 자동으로 찾아 추가합니다. 기존 명단 뒤에 추가되니, 여러 반 파일을 차례로 불러와 합칠 수 있습니다.</p>
       <input type="file" id="excelInput" accept=".xlsx,.xls,.xlsm,.xlsb">
       <div class="hint" id="excelStatus" style="margin-top:8px;"></div>
     </details>
@@ -194,7 +194,7 @@
 
   var state = {
     numClasses: 4,
-    students: [],   // {id, name, score, gender}
+    students: [],   // {id, name, score, gender, prevClass}
     groups: [],     // {id, name, memberIds:[]}
     result: null    // {classMembers: [[id,...]], classTotal:[...]}
   };
@@ -281,6 +281,19 @@
       tdGender.appendChild(genderSel);
       tr.appendChild(tdGender);
 
+      var tdPrev = document.createElement("td");
+      var prevInput = document.createElement("input");
+      prevInput.type = "text";
+      prevInput.value = s.prevClass || "";
+      prevInput.placeholder = "예: 3";
+      prevInput.style.width = "60px";
+      prevInput.addEventListener("input", function(){
+        s.prevClass = prevInput.value;
+        save();
+      });
+      tdPrev.appendChild(prevInput);
+      tr.appendChild(tdPrev);
+
       var tdScore = document.createElement("td");
       var scoreInput = document.createElement("input");
       scoreInput.type = "number";
@@ -323,8 +336,8 @@
 
   function round1(v){ return Math.round(v*10)/10; }
 
-  function addStudent(name, score, gender){
-    var s = { id: uid(), name: name || "", score: (score===undefined?0:score), gender: gender || "" };
+  function addStudent(name, score, gender, prevClass){
+    var s = { id: uid(), name: name || "", score: (score===undefined?0:score), gender: gender || "", prevClass: prevClass || "" };
     state.students.push(s);
     save();
     renderStudents();
@@ -538,7 +551,43 @@
     return total;
   }
 
-  function runOnce(students, k, groupOf, randomized, genderOf, maleRatio){
+  function buildPrevClassOf(students){
+    var prevClassOf = {};
+    students.forEach(function(s){ prevClassOf[s.id] = (s.prevClass || "").toString().trim(); });
+    return prevClassOf;
+  }
+
+  function buildPrevClassRatios(students, prevClassOf){
+    var totals = {};
+    students.forEach(function(s){
+      var v = prevClassOf[s.id];
+      if(v) totals[v] = (totals[v]||0) + 1;
+    });
+    var n = students.length;
+    var ratios = {};
+    Object.keys(totals).forEach(function(cat){ ratios[cat] = totals[cat]/n; });
+    return ratios;
+  }
+
+  function computePrevClassImbalance(classMembers, prevClassOf, prevClassRatios){
+    var cats = Object.keys(prevClassRatios);
+    if(cats.length === 0) return 0;
+    var total = 0;
+    for(var ci=0; ci<cats.length; ci++){
+      var cat = cats[ci];
+      var ratio = prevClassRatios[cat];
+      for(var c=0;c<classMembers.length;c++){
+        var members = classMembers[c];
+        var actual = 0;
+        for(var i=0;i<members.length;i++){ if(prevClassOf[members[i]] === cat) actual++; }
+        var ideal = ratio * members.length;
+        total += (actual-ideal)*(actual-ideal);
+      }
+    }
+    return total;
+  }
+
+  function runOnce(students, k, groupOf, randomized, genderOf, maleRatio, prevClassOf, prevClassRatios){
     var n = students.length;
     var base = Math.floor(n/k), rem = n % k;
     var capacities = new Array(k).fill(base);
@@ -588,10 +637,22 @@
           var maleAfter = maleC + (sg === "남" ? 1 : 0);
           genderDelta = Math.abs(maleAfter - idealAfter) - Math.abs(maleC - idealBefore);
         }
+        var prevDelta = 0;
+        var spc = prevClassOf[s.id];
+        if(spc){
+          var ratio = prevClassRatios[spc] || 0;
+          var curCount = 0;
+          for(var pi=0; pi<classMembers[c].length; pi++){ if(prevClassOf[classMembers[c][pi]] === spc) curCount++; }
+          var idealPrevBefore = ratio * cnt;
+          var idealPrevAfter = ratio * (cnt+1);
+          var afterCount = curCount + 1;
+          prevDelta = Math.abs(afterCount - idealPrevAfter) - Math.abs(curCount - idealPrevBefore);
+        }
         if(best === null || conf < best.conf ||
            (conf === best.conf && genderDelta < best.genderDelta) ||
-           (conf === best.conf && genderDelta === best.genderDelta && avgC < best.avg)){
-          best = { c: c, conf: conf, genderDelta: genderDelta, avg: avgC };
+           (conf === best.conf && genderDelta === best.genderDelta && prevDelta < best.prevDelta) ||
+           (conf === best.conf && genderDelta === best.genderDelta && prevDelta === best.prevDelta && avgC < best.avg)){
+          best = { c: c, conf: conf, genderDelta: genderDelta, prevDelta: prevDelta, avg: avgC };
         }
       });
       classMembers[best.c].push(s.id);
@@ -611,6 +672,7 @@
 
       var vBefore = memberViolations(classMembers, c1, m1, groupOf) + memberViolations(classMembers, c2, m2, groupOf);
       var genderBefore = computeGenderImbalance(classMembers, genderOf, maleRatio);
+      var prevBefore = computePrevClassImbalance(classMembers, prevClassOf, prevClassRatios);
       var varBefore = computeVariance(classTotal, classMembers);
 
       // tentative swap
@@ -624,11 +686,13 @@
 
       var vAfter = memberViolations(classMembers, c1, m2, groupOf) + memberViolations(classMembers, c2, m1, groupOf);
       var genderAfter = computeGenderImbalance(classMembers, genderOf, maleRatio);
+      var prevAfter = computePrevClassImbalance(classMembers, prevClassOf, prevClassRatios);
       var varAfter = computeVariance(classTotal, classMembers);
 
       var improve = (vAfter < vBefore) ||
         (vAfter === vBefore && genderAfter < genderBefore) ||
-        (vAfter === vBefore && genderAfter === genderBefore && varAfter < varBefore);
+        (vAfter === vBefore && genderAfter === genderBefore && prevAfter < prevBefore) ||
+        (vAfter === vBefore && genderAfter === genderBefore && prevAfter === prevBefore && varAfter < varBefore);
       if(!improve){
         // revert
         classMembers[c1][i1] = m1;
@@ -660,16 +724,21 @@
     var genderOf = buildGenderOf(students);
     var maleCount = students.filter(function(s){ return s.gender === "남"; }).length;
     var maleRatio = students.length ? maleCount/students.length : 0;
+    var prevClassOf = buildPrevClassOf(students);
+    var prevClassRatios = buildPrevClassRatios(students, prevClassOf);
 
-    var bestResult = null, bestV = Infinity, bestGenderImb = Infinity, bestVar = Infinity;
+    var bestResult = null, bestV = Infinity, bestGenderImb = Infinity, bestPrevImb = Infinity, bestVar = Infinity;
     var attempts = randomized ? 25 : 40;
     for(var a=0; a<attempts; a++){
-      var res = runOnce(students, k, groupOf, a > 0 || randomized, genderOf, maleRatio);
+      var res = runOnce(students, k, groupOf, a > 0 || randomized, genderOf, maleRatio, prevClassOf, prevClassRatios);
       var v = totalViolations(res.classMembers, groupOf);
       var genderImb = computeGenderImbalance(res.classMembers, genderOf, maleRatio);
+      var prevImb = computePrevClassImbalance(res.classMembers, prevClassOf, prevClassRatios);
       var variance = computeVariance(res.classTotal, res.classMembers);
-      if(v < bestV || (v === bestV && genderImb < bestGenderImb) || (v === bestV && genderImb === bestGenderImb && variance < bestVar)){
-        bestV = v; bestGenderImb = genderImb; bestVar = variance; bestResult = res;
+      if(v < bestV || (v === bestV && genderImb < bestGenderImb) ||
+         (v === bestV && genderImb === bestGenderImb && prevImb < bestPrevImb) ||
+         (v === bestV && genderImb === bestGenderImb && prevImb === bestPrevImb && variance < bestVar)){
+        bestV = v; bestGenderImb = genderImb; bestPrevImb = prevImb; bestVar = variance; bestResult = res;
       }
     }
 
@@ -797,7 +866,7 @@
 
         var sc = document.createElement("span");
         sc.className = "stu-score";
-        sc.textContent = s.score + (s.gender ? " · " + s.gender : "");
+        sc.textContent = s.score + (s.gender ? " · " + s.gender : "") + (s.prevClass ? " · " + s.prevClass + "반" : "");
         right.appendChild(sc);
 
         var sel = document.createElement("select");
@@ -849,7 +918,7 @@
         return (sb?sb.score:0) - (sa?sa.score:0);
       }).forEach(function(mid){
         var s = studentById(mid);
-        if(s) lines.push("  - " + s.name + (s.gender ? "(" + s.gender + ")" : "") + " (" + s.score + ")");
+        if(s) lines.push("  - " + s.name + (s.gender ? "(" + s.gender + ")" : "") + (s.prevClass ? "[" + s.prevClass + "반]" : "") + " (" + s.score + ")");
       });
       lines.push("");
     });
@@ -884,6 +953,12 @@
     return null;
   }
 
+  function normalizePrevClassToken(tok){
+    var t = (tok || "").trim();
+    var m = /^(\d+)\s*반$/.exec(t);
+    return m ? m[1] : null;
+  }
+
   function applyBulk(){
     var raw = document.getElementById("bulkInput").value;
     var lines = raw.split(/\n/).map(function(l){ return l.trim(); }).filter(function(l){ return l; });
@@ -891,7 +966,7 @@
     lines.forEach(function(line){
       var parts = line.split(/[\t,]+|\s+/).filter(function(p){ return p !== ""; });
       if(parts.length < 2) return;
-      var scoreIdx = -1, genderIdx = -1, score = null, gender = null;
+      var scoreIdx = -1, genderIdx = -1, prevClassIdx = -1, score = null, gender = null, prevClass = null;
       for(var i=parts.length-1; i>=0; i--){
         if(score === null){
           var num = parseFloat(parts[i]);
@@ -901,12 +976,16 @@
           var g = normalizeGenderToken(parts[i]);
           if(g){ gender = g; genderIdx = i; continue; }
         }
+        if(prevClass === null){
+          var pc = normalizePrevClassToken(parts[i]);
+          if(pc){ prevClass = pc; prevClassIdx = i; continue; }
+        }
       }
       if(score === null) return;
-      var nameParts = parts.filter(function(p, i2){ return i2 !== scoreIdx && i2 !== genderIdx; });
+      var nameParts = parts.filter(function(p, i2){ return i2 !== scoreIdx && i2 !== genderIdx && i2 !== prevClassIdx; });
       var name = nameParts.join(" ");
       if(!name) return;
-      addStudent(name, score, gender || "");
+      addStudent(name, score, gender || "", prevClass || "");
       added++;
     });
     document.getElementById("bulkInput").value = "";
@@ -979,7 +1058,7 @@
             statusEl.style.color = "var(--danger)";
             statusEl.textContent = "학생 명단을 찾지 못했습니다. '이름'과 '총점' 열이 있는 시트가 필요합니다.";
           } else {
-            found.students.forEach(function(s){ addStudent(s.name, s.score, s.gender || ""); });
+            found.students.forEach(function(s){ addStudent(s.name, s.score, s.gender || "", s.prevClass || ""); });
             statusEl.style.color = "var(--ok)";
             statusEl.textContent = "'" + found.sheetName + "' 시트에서 " + found.students.length + "명을 불러와 추가했습니다.";
             toast(found.students.length + "명 추가했습니다.");
@@ -1020,12 +1099,12 @@
   }
 
   function extractFromGrid(grid){
-    var headerRowIdx = -1, nameCol = -1, totalCol = -1, genderCol = -1;
+    var headerRowIdx = -1, nameCol = -1, totalCol = -1, genderCol = -1, prevClassCol = -1;
     var maxScan = Math.min(grid.length, 300);
     for(var r=0; r<maxScan; r++){
       var row = grid[r];
       if(!row) continue;
-      var nc = -1, tc = -1, gc = -1;
+      var nc = -1, tc = -1, gc = -1, pc = -1;
       for(var c=0; c<row.length; c++){
         var v = row[c];
         if(typeof v !== "string") continue;
@@ -1033,9 +1112,10 @@
         if(nc === -1 && (vt === "이름" || vt === "성명")) nc = c;
         if(tc === -1 && (vt === "총점" || vt === "합계" || vt === "총괄점수" || vt === "총괄평가")) tc = c;
         if(gc === -1 && (vt === "성별")) gc = c;
+        if(pc === -1 && (vt === "기존반" || vt === "기존 반" || vt === "이전반" || vt === "이전 반")) pc = c;
       }
       if(nc !== -1 && tc !== -1){
-        headerRowIdx = r; nameCol = nc; totalCol = tc; genderCol = gc;
+        headerRowIdx = r; nameCol = nc; totalCol = tc; genderCol = gc; prevClassCol = pc;
         break;
       }
     }
@@ -1062,7 +1142,14 @@
           if(normalized) gender2 = normalized;
         }
       }
-      students.push({ name: name2, score: score2, gender: gender2 });
+      var prevClass2 = "";
+      if(prevClassCol !== -1){
+        var rawPrev = row2[prevClassCol];
+        if(rawPrev !== null && rawPrev !== undefined && String(rawPrev).trim() !== ""){
+          prevClass2 = String(rawPrev).trim();
+        }
+      }
+      students.push({ name: name2, score: score2, gender: gender2, prevClass: prevClass2 });
     }
     return students;
   }
