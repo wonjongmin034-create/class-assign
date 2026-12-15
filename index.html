@@ -899,6 +899,13 @@
     copyBtn.textContent = "결과 텍스트로 복사";
     copyBtn.addEventListener("click", copyResultText);
     footer.appendChild(copyBtn);
+
+    var xlsxBtn = document.createElement("button");
+    xlsxBtn.className = "btn primary";
+    xlsxBtn.textContent = "엑셀로 다운로드";
+    xlsxBtn.addEventListener("click", exportResultExcel);
+    footer.appendChild(xlsxBtn);
+
     area.appendChild(footer);
   }
 
@@ -932,6 +939,31 @@
     } else {
       fallbackCopy(text);
     }
+  }
+
+  function exportResultExcel(){
+    if(!state.result) return;
+    if(typeof XLSX === "undefined"){
+      toast("엑셀 처리 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.");
+      return;
+    }
+    var aoa = [["반", "이름", "성별", "기존 반", "총점"]];
+    state.result.classMembers.forEach(function(members, c){
+      members.slice().sort(function(a,b){
+        var sa = studentById(a), sb = studentById(b);
+        return (sb?sb.score:0) - (sa?sa.score:0);
+      }).forEach(function(mid){
+        var s = studentById(mid);
+        if(!s) return;
+        aoa.push([(c+1) + "반", s.name, s.gender || "", s.prevClass ? (s.prevClass + "반") : "", s.score]);
+      });
+    });
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{wch:8},{wch:14},{wch:6},{wch:10},{wch:8}];
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "반편성결과");
+    XLSX.writeFile(wb, "반편성결과.xlsx");
+    toast("엑셀 파일을 다운로드했습니다.");
   }
 
   function fallbackCopy(text){
