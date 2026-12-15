@@ -1144,7 +1144,7 @@
         if(nc === -1 && (vt === "이름" || vt === "성명")) nc = c;
         if(tc === -1 && (vt === "총점" || vt === "합계" || vt === "총괄점수" || vt === "총괄평가")) tc = c;
         if(gc === -1 && (vt === "성별")) gc = c;
-        if(pc === -1 && (vt === "기존반" || vt === "기존 반" || vt === "이전반" || vt === "이전 반")) pc = c;
+        if(pc === -1 && (vt === "기존반" || vt === "기존 반" || vt === "이전반" || vt === "이전 반" || vt === "반" || vt === "학급")) pc = c;
       }
       if(nc !== -1 && tc !== -1){
         headerRowIdx = r; nameCol = nc; totalCol = tc; genderCol = gc; prevClassCol = pc;
